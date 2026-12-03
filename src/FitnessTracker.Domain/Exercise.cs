@@ -26,6 +26,7 @@ namespace FitnessTracker.Domain
         {
             _sets.Remove(set);
         }
+        public double CalculateVolume() => _sets.Sum(s => s.Weight * s.Repetitions);
     }
 
 }

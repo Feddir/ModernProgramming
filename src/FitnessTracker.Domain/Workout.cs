@@ -5,12 +5,13 @@ namespace FitnessTracker.Domain
 {
     public class Workout
     {
+        public Guid Id { get; init; } = Guid.NewGuid();
         public string Title { get; init; }
         public WorkoutStatus Status { get; private set; } = WorkoutStatus.Planned;
-
         private readonly List<Exercise> _exercises = new List<Exercise>();
         public IReadOnlyCollection<Exercise> Exercises => _exercises.AsReadOnly();
         public event Action<Workout>? WorkoutCompleted;
+        public double TotalVolume => _exercises.Sum(e => e.CalculateVolume());
         public Workout(string title)
         {
             if (string.IsNullOrWhiteSpace(title))
