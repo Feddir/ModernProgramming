@@ -13,17 +13,34 @@ namespace FitnessTracker.Domain
         public event Action<Workout>? WorkoutCompleted;
         public Workout(string title)
         {
-            Title = title;
+            if (string.IsNullOrWhiteSpace(title))
+                throw new ArgumentException("Назва тренування не може бути порожньою.", nameof(title));
+
+            Title = title.Trim();
         }
 
         public void AddExercise(Exercise exercise)
         {
-            if (Status == WorkoutStatus.Completed || Status == WorkoutStatus.Cancelled)
-                throw new InvalidOperationException("Неможливо додати вправу до завершеного чи скасованого тренування.");
+            ArgumentNullException.ThrowIfNull(exercise);
+
+            if (Status == WorkoutStatus.Completed)
+                throw new InvalidOperationException("Неможливо додавати вправи або підходи до завершеного тренування.");
+            if (Status == WorkoutStatus.Cancelled)
+                throw new InvalidOperationException("Неможливо змінювати скасоване тренування.");
 
             _exercises.Add(exercise);
         }
+        public void AddSetToExercise(Exercise exercise, double weight, int reps)
+        {
+            ArgumentNullException.ThrowIfNull(exercise);
 
+            if (Status == WorkoutStatus.Completed)
+                throw new InvalidOperationException("Неможливо додавати підходи до завершеного тренування.");
+            if (Status == WorkoutStatus.Cancelled)
+                throw new InvalidOperationException("Неможливо додавати підходи до скасованого тренування.");
+
+            exercise.AddSet(weight, reps);
+        }
         public void Start()
         {
             if (Status == WorkoutStatus.Completed || Status == WorkoutStatus.Cancelled)
