@@ -1,13 +1,15 @@
-﻿using System.Text.Json;
-using Microsoft.Extensions.Configuration;
+﻿using System.Net.Http.Json;
+using System.Text.Json;
 using FitnessTracker.Domain;
 using FitnessTracker.Domain.Enums;
+using Microsoft.Extensions.Configuration;
 
 var config = new ConfigurationBuilder()
     .AddJsonFile("appsettings.json", optional: true)
     .Build();
 
 string path = config["Storage:WorkoutReportPath"] ?? "report.json";
+string baseUrl = config["ExternalApi:BaseUrl"] ?? "https://jsonplaceholder.typicode.com/";
 
 var athlete = new Athlete { Name = "Олександр", Email = "alex@mail.com" };
 var reports = new List<WorkoutReport>();
@@ -52,29 +54,24 @@ else
         Console.WriteLine($"Помилка читання/JSON ({path}): {ex.Message}");
     }
 }
+Console.WriteLine("\nПотенційні учасники тренувань:");
 
-const string missingFile = "no-such-file.json";
-if (!File.Exists(missingFile))
+using var httpClient = new HttpClient
 {
-    Console.WriteLine($"Файл не знайдено: {missingFile}");
-}
+    BaseAddress = new Uri(baseUrl.EndsWith('/') ? baseUrl : baseUrl + "/")
+};
 
-const string badFile = "bad.json";
-File.WriteAllText(badFile, "{bad json");
+var directory = new ExternalContactDirectory(httpClient);
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
 
-if (!File.Exists(badFile))
+var users = await Task.WhenAll(
+    directory.GetUserAsync(1, cts.Token),
+    directory.GetUserAsync(2, cts.Token),
+    directory.GetUserAsync(3, cts.Token)
+);
+
+foreach (var user in users)
 {
-    Console.WriteLine($"Файл не знайдено: {badFile}");
-}
-else
-{
-    try
-    {
-        string badJson = File.ReadAllText(badFile);
-        _ = JsonSerializer.Deserialize<List<WorkoutReport>>(badJson);
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"Помилка читання/JSON ({badFile}): {ex.Message}");
-    }
+    if (user != null)
+        Console.WriteLine($"{user.Id}. {user.Name} — {user.Email}");
 }
