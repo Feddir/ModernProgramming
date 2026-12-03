@@ -1,80 +1,80 @@
-﻿using FitnessTracker.Domain;
-using FitnessTracker.Domain.Services;
+﻿using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using FitnessTracker.Domain;
+using FitnessTracker.Domain.Enums;
 
-var progressService = new ProgressService();
-var loggingService = new LoggingService();
+var config = new ConfigurationBuilder()
+    .AddJsonFile("appsettings.json", optional: true)
+    .Build();
 
-var workout = new Workout("Силовий день");
-workout.WorkoutCompleted += progressService.OnWorkoutCompleted;
-workout.WorkoutCompleted += loggingService.OnWorkoutCompleted;
+string path = config["Storage:WorkoutReportPath"] ?? "report.json";
 
-var benchPress = new Exercise("Жим лежачи");
-workout.AddExercise(benchPress);
-workout.Start();
-workout.AddSetToExercise(benchPress, 100, 8);
-workout.Complete();
+var athlete = new Athlete { Name = "Олександр", Email = "alex@mail.com" };
+var reports = new List<WorkoutReport>();
 
-try
+for (int i = 1; i <= 5; i++)
 {
-    var badExercise = new Exercise("   ");
-}
-catch (ArgumentException ex)
-{
-    Console.WriteLine($"Перехоплено ArgumentException: {ex.Message}");
-}
+    var w = new Workout($"Тренування {i}");
+    var ex = new Exercise("Жим");
+    ex.AddSet(50 * i, 10);
+    w.AddExercise(ex);
+    w.Start();
+    if (i != 4) w.Complete(); else w.Cancel();
+    athlete.AddWorkout(w);
 
-try
-{
-    workout.AddSetToExercise(benchPress, -10, 5);
-}
-catch (ArgumentOutOfRangeException ex)
-{
-    Console.WriteLine($"Перехоплено ArgumentOutOfRangeException (вага): {ex.Message}");
+    reports.Add(new WorkoutReport(w.Id, athlete.Name, w.Status, w.Exercises.Count, w.TotalVolume));
 }
 
-try
-{
-    workout.AddSetToExercise(benchPress, 80, 0);
-}
-catch (ArgumentOutOfRangeException ex)
-{
-    Console.WriteLine($"Перехоплено ArgumentOutOfRangeException (повторення): {ex.Message}");
-}
+File.WriteAllText(path, JsonSerializer.Serialize(reports, new JsonSerializerOptions { WriteIndented = true }));
 
-try
+if (!File.Exists(path))
 {
-    workout.Start();
-}
-catch (InvalidOperationException ex)
-{
-    Console.WriteLine($"Перехоплено InvalidOperationException (Start): {ex.Message}");
-}
-
-try
-{
-    workout.AddSetToExercise(benchPress, 120, 5);
-}
-catch (InvalidOperationException ex)
-{
-    Console.WriteLine($"Перехоплено InvalidOperationException (AddSet): {ex.Message}");
-}
-
-Console.WriteLine($"Стан тренування: {workout.Status}");
-Console.WriteLine($"Кількість підходів у '{benchPress.Name}': {benchPress.Sets.Count} (дані не пошкоджено)");
-
-Console.WriteLine("\nВведіть цільову кількість повторень (або натисніть Enter для тестового вводу):");
-string? rawInput = Console.ReadLine();
-string inputToParse = string.IsNullOrWhiteSpace(rawInput) ? "abc" : rawInput;
-
-if (int.TryParse(inputToParse, out int parsedReps) && parsedReps > 0)
-{
-    Console.WriteLine($"Успішно розпарсено повторення: {parsedReps}");
+    Console.WriteLine($"Файл не знайдено: {path}");
 }
 else
 {
-    Console.WriteLine($"Некоректне числове введення '{inputToParse}' оброблено через TryParse без падіння програми.");
+    try
+    {
+        string json = File.ReadAllText(path);
+        var loaded = JsonSerializer.Deserialize<List<WorkoutReport>>(json);
+
+        if (loaded != null)
+        {
+            foreach (var r in loaded)
+                Console.WriteLine($"{r.AthleteName} | {r.Status} | Вправ: {r.ExercisesCount} | Об'єм: {r.TotalVolume}");
+
+            var completed = loaded.Where(r => r.Status == WorkoutStatus.Completed).ToList();
+            Console.WriteLine($"Завершених: {completed.Count}, сумарний об'єм: {completed.Sum(r => r.TotalVolume)}");
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Помилка читання/JSON ({path}): {ex.Message}");
+    }
 }
 
-Func<Workout, double> volumeCalculator = w =>
-    w.Exercises.Sum(e => e.Sets.Sum(s => (double)s.Weight * s.Repetitions));
-Console.WriteLine($"{workout.GetSummary()} | Об'єм: {volumeCalculator(workout)} кг | HighVolume: {workout.IsHighVolume(volumeCalculator)}");
+const string missingFile = "no-such-file.json";
+if (!File.Exists(missingFile))
+{
+    Console.WriteLine($"Файл не знайдено: {missingFile}");
+}
+
+const string badFile = "bad.json";
+File.WriteAllText(badFile, "{bad json");
+
+if (!File.Exists(badFile))
+{
+    Console.WriteLine($"Файл не знайдено: {badFile}");
+}
+else
+{
+    try
+    {
+        string badJson = File.ReadAllText(badFile);
+        _ = JsonSerializer.Deserialize<List<WorkoutReport>>(badJson);
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Помилка читання/JSON ({badFile}): {ex.Message}");
+    }
+}
