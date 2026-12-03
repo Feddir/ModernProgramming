@@ -10,7 +10,10 @@ namespace FitnessTracker.Domain
 
         public Exercise(string name)
         {
-            Name = name;
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Назва вправи не може бути порожньою.", nameof(name));
+
+            Name = name.Trim();
         }
 
         public void AddSet(double weight, int repetitions)
