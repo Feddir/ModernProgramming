@@ -1,49 +1,80 @@
 ﻿using FitnessTracker.Domain;
 using FitnessTracker.Domain.Services;
 
-var workoutRepo = new InMemoryRepository<Workout>();
-
-var workout = new Workout("Силове тренування");
-var exercise = new Exercise("Жим лежачи");
-Action<string> logger =message => Console.WriteLine( $"[{DateTime.Now:HH:mm:ss}] {message}");
-
-for (int i = 0; i < 6; i++)
-{
-    exercise.AddSet(100, 10);
-}
-workout.AddExercise(exercise);
-workoutRepo.Add(workout);
-
-Func<Workout, double> volumeCalculator = w => w.Exercises.Sum(e => e.Sets.Sum(s => (double)s.Weight * s.Repetitions));
-
-Predicate<Workout> isHighVolumePredicate = w => volumeCalculator(w) >= 5000;
-
-Action<string> printAction = message => Console.WriteLine($"INFO: {message}");
-
 var progressService = new ProgressService();
 var loggingService = new LoggingService();
 
+var workout = new Workout("Силовий день");
 workout.WorkoutCompleted += progressService.OnWorkoutCompleted;
 workout.WorkoutCompleted += loggingService.OnWorkoutCompleted;
 
+var benchPress = new Exercise("Жим лежачи");
+workout.AddExercise(benchPress);
 workout.Start();
-printAction("Тренування розпочалось...");
-logger("початок тренування");
-workout.Complete(); 
+workout.AddSetToExercise(benchPress, 100, 8);
+workout.Complete();
 
-Console.WriteLine("\n--- Результати перевірки ---");
-Console.WriteLine(workout.GetSummary());
-
-double totalVol = volumeCalculator(workout);
-printAction($"Загальний об'єм тренування: {totalVol} кг");
-logger($"загальний об'єм тренування: {totalVol} кг");
-
-if (isHighVolumePredicate(workout))
+try
 {
-    printAction("Це тренування кваліфікується як High Volume (через Predicate).");
+    var badExercise = new Exercise("   ");
+}
+catch (ArgumentException ex)
+{
+    Console.WriteLine($"Перехоплено ArgumentException: {ex.Message}");
 }
 
-if (workout.IsHighVolume(volumeCalculator))
+try
 {
-    printAction("Метод розширення workout.IsHighVolume() підтвердив високий об'єм.");
+    workout.AddSetToExercise(benchPress, -10, 5);
 }
+catch (ArgumentOutOfRangeException ex)
+{
+    Console.WriteLine($"Перехоплено ArgumentOutOfRangeException (вага): {ex.Message}");
+}
+
+try
+{
+    workout.AddSetToExercise(benchPress, 80, 0);
+}
+catch (ArgumentOutOfRangeException ex)
+{
+    Console.WriteLine($"Перехоплено ArgumentOutOfRangeException (повторення): {ex.Message}");
+}
+
+try
+{
+    workout.Start();
+}
+catch (InvalidOperationException ex)
+{
+    Console.WriteLine($"Перехоплено InvalidOperationException (Start): {ex.Message}");
+}
+
+try
+{
+    workout.AddSetToExercise(benchPress, 120, 5);
+}
+catch (InvalidOperationException ex)
+{
+    Console.WriteLine($"Перехоплено InvalidOperationException (AddSet): {ex.Message}");
+}
+
+Console.WriteLine($"Стан тренування: {workout.Status}");
+Console.WriteLine($"Кількість підходів у '{benchPress.Name}': {benchPress.Sets.Count} (дані не пошкоджено)");
+
+Console.WriteLine("\nВведіть цільову кількість повторень (або натисніть Enter для тестового вводу):");
+string? rawInput = Console.ReadLine();
+string inputToParse = string.IsNullOrWhiteSpace(rawInput) ? "abc" : rawInput;
+
+if (int.TryParse(inputToParse, out int parsedReps) && parsedReps > 0)
+{
+    Console.WriteLine($"Успішно розпарсено повторення: {parsedReps}");
+}
+else
+{
+    Console.WriteLine($"Некоректне числове введення '{inputToParse}' оброблено через TryParse без падіння програми.");
+}
+
+Func<Workout, double> volumeCalculator = w =>
+    w.Exercises.Sum(e => e.Sets.Sum(s => (double)s.Weight * s.Repetitions));
+Console.WriteLine($"{workout.GetSummary()} | Об'єм: {volumeCalculator(workout)} кг | HighVolume: {workout.IsHighVolume(volumeCalculator)}");
