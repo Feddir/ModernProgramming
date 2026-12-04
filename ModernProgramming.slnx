@@ -3,4 +3,7 @@
     <Project Path="src/FitnessTracker.App/FitnessTracker.App.csproj" />
     <Project Path="src/FitnessTracker.Domain/FitnessTracker.Domain.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/FitnessWorkout.Tests/FitnessWorkout.Tests.csproj" />
+  </Folder>
 </Solution>
