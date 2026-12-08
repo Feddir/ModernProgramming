@@ -1,5 +1,4 @@
 ﻿namespace FitnessTracker.Api
 {
-    public record CreateSetRequest(double Weight, int Repetitions);
-
+    public record CreateSetRequest(string ExerciseName, double Weight, int Repetitions);
 }

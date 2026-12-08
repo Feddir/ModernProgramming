@@ -1,19 +1,21 @@
 using FitnessTracker.Api;
+using FitnessTracker.Api.Persistence;
 using FitnessTracker.Domain;
 using FitnessTracker.Domain.Interface;
 using FitnessTracker.Domain.Services;
-using FitnessTracker.Domain.Enums;
-
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddSingleton<InMemoryRepository<Workout>>();
-builder.Services.AddSingleton<ConsoleProgressReporter>();
-builder.Services.AddSingleton<InMemoryProgressReporter>();
-builder.Services.AddSingleton<IProgressReporter>(sp => sp.GetRequiredService<ConsoleProgressReporter>());
-builder.Services.AddTransient<WorkoutApplicationService>(); builder.Services.AddSwaggerGen();
+var connectionString = builder.Configuration.GetConnectionString("FitnessDb")
+    ?? "Data Source=fitnesstracker.db";
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddDbContext<FitnessDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddSingleton<ConsoleProgressReporter>();
+builder.Services.AddSingleton<IProgressReporter>(sp => sp.GetRequiredService<ConsoleProgressReporter>());
+builder.Services.AddTransient<WorkoutApplicationService>();
 
 var app = builder.Build();
 
@@ -22,92 +24,77 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-static WorkoutResponse ToResponse(Workout w) => new(
-    w.Id,
-    w.Title,
-    w.Status,
-    w.TotalVolume,
-    w.Exercises.Select(e => new ExerciseDto(
-        e.Name,
-        e.Sets.Select(s => new CreateSetRequest(s.Weight, s.Repetitions)).ToList()
-    )).ToList()
-);
 
-app.MapGet("/workouts", (InMemoryRepository<Workout> repository) =>
+app.MapGet("/workouts", async (FitnessDbContext db) =>
 {
-    var items = repository.GetAll().Select(ToResponse).ToList();
-    return Results.Ok(items);
+    var workouts = await db.Workouts
+        .Include(w => w.Sets)
+        .ToListAsync();
+
+    var result = workouts.Select(w => new WorkoutResponse(
+        w.Id,
+        w.Title,
+        w.Status,
+        w.Sets.Sum(s => s.Weight * s.Repetitions),
+        w.Sets.Select(s => new ExerciseDto(s.ExerciseName, s.Weight, s.Repetitions)).ToList()
+    )).ToList();
+
+    return Results.Ok(result);
 });
 
-app.MapGet("/workouts/{id:guid}", (Guid id, InMemoryRepository<Workout> repository) =>
-{
-    var workout = repository.GetAll().FirstOrDefault(w => w.Id == id);
-    if (workout is null)
-        return Results.NotFound(new { message = $"Тренування {id} не знайдено." });
-
-    return Results.Ok(ToResponse(workout));
-});
-
-app.MapPost("/workouts", (CreateWorkoutRequest request, InMemoryRepository<Workout> repository) =>
+app.MapPost("/workouts", async (CreateWorkoutRequest request, FitnessDbContext db) =>
 {
     try
     {
         var workout = new Workout(request.Title);
+        if (request.StartImmediately)
+            workout.Start();
 
-        if (request.Exercises is not null)
+        var sets = new List<ExerciseSetRow>();
+        if (request.Sets is not null)
         {
-            foreach (var exReq in request.Exercises)
+            foreach (var s in request.Sets)
             {
-                var exercise = new Exercise(exReq.Name);
-                if (exReq.Sets is not null)
+                var ex = new Exercise(s.ExerciseName);
+                ex.AddSet(s.Weight, s.Repetitions);
+                workout.AddExercise(ex);
+
+                sets.Add(new ExerciseSetRow
                 {
-                    foreach (var setReq in exReq.Sets)
-                    {
-                        exercise.AddSet(setReq.Weight, setReq.Repetitions);
-                    }
-                }
-                workout.AddExercise(exercise);
+                    WorkoutId = workout.Id,
+                    ExerciseName = s.ExerciseName,
+                    Weight = s.Weight,
+                    Repetitions = s.Repetitions
+                });
             }
         }
 
-        if (request.StartImmediately)
+        var row = new WorkoutRow
         {
-            workout.Start();
-        }
+            Id = workout.Id,
+            AthleteId = request.AthleteId ?? Guid.NewGuid(),
+            Title = workout.Title,
+            Status = workout.Status,
+            Sets = sets
+        };
 
-        repository.Add(workout);
-        return Results.Created($"/workouts/{workout.Id}", ToResponse(workout));
+        db.Workouts.Add(row);
+        await db.SaveChangesAsync();
+
+        var response = new WorkoutResponse(
+            row.Id,
+            row.Title,
+            row.Status,
+            row.Sets.Sum(s => s.Weight * s.Repetitions),
+            row.Sets.Select(s => new ExerciseDto(s.ExerciseName, s.Weight, s.Repetitions)).ToList()
+        );
+
+        return Results.Created($"/workouts/{row.Id}", response);
     }
     catch (ArgumentException ex)
     {
         return Results.BadRequest(new { message = ex.Message });
     }
-    catch (InvalidOperationException ex)
-    {
-        return Results.BadRequest(new { message = ex.Message });
-    }
-});
-
-app.MapPost("/workouts/{id:guid}/complete", (
-    Guid id,
-    InMemoryRepository<Workout> repository,
-    WorkoutApplicationService service) =>
-{
-    var workout = repository.GetAll().FirstOrDefault(w => w.Id == id);
-    if (workout is null)
-        return Results.NotFound(new { message = $"Тренування {id} не знайдено." });
-
-    if (workout.Status == WorkoutStatus.Completed)
-        return Results.Conflict(new { message = "Тренування вже завершено." });
-
-    if (workout.Status != WorkoutStatus.InProgress)
-        return Results.BadRequest(new { message = $"Тренування зі статусом {workout.Status} не можна завершити." });
-
-    bool completed = service.CompleteWorkout(workout);
-    if (!completed)
-        return Results.Conflict(new { message = "Не вдалося завершити тренування." });
-
-    return Results.Ok(ToResponse(workout));
 });
 
 app.Run();
