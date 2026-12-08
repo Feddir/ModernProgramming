@@ -2,7 +2,8 @@
 {
     public record CreateWorkoutRequest(
             string Title,
+            Guid? AthleteId = null,
             bool StartImmediately = true,
-            List<CreateExerciseRequest>? Exercises = null
+            List<CreateSetRequest>? Sets = null
         );
 }
